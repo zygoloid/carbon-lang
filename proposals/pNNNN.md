@@ -76,11 +76,21 @@ capture any state that is shared between the code block and its environment.
     -   Macros have very little computational power, making it hard to express
         many desired code generation patterns with them.
 
-TODO: Template Haskell
+-   The GHC Haskell compiler has an extension named
+    [Template Haskell](https://wiki.haskell.org/Template_Haskell) whose syntax
+    and semantics directly inspired this proposal.
 
 ## Proposal
 
-Add new expressions to Carbon to capture and inject code fragments:
+The main idea of this proposal is to represent code fragments -- pieces of
+Carbon AST -- as values in a Carbon program that can be created and, in limited
+ways, manipulated at compile time. Code fragments are created by writing code
+within code fragment literals. The only supported use of a code fragment is
+_injecting_ it into a context where it "fits" -- statements into a statement
+context, and expressions of type `T` into a context where an expression of type
+`T` can appear.
+
+We add new expressions to Carbon to capture and inject code fragments:
 
 -   The syntax `{| statement1; statement2; |}` is a _block literal_, which is a
     value of type `Core.CodeBlock`.
@@ -89,13 +99,18 @@ Add new expressions to Carbon to capture and inject code fragments:
 -   The syntax `${expression}` performs code block injection. `${ {| stmt; |}
     }` is equivalent to `stmt;`.
 -   The syntax `$(expression)` performs expression injection. `$( (| expression
-    |) )` is equivalent to `expression`.
+    |) )` is equivalent to `expression`, except that it is never an lvalue
+    expression.
 
 Under this proposal, the following operators would no longer be available for
 use for other purposes:
 
 -   `|` as a prefix or postfix operator.
 -   `$` as a prefix operator.
+
+While this proposal treads on similar ground to reflection, this is _not_ a
+reflection proposal, and no mechanism is provided to introspect or transform
+code fragment literals.
 
 ## Details
 
@@ -185,15 +200,41 @@ usual.
 
 ### `break` and `continue`
 
-If a code block literal contains `break` or `continue`, the type of the literal
-is `Core.LoopBody` rather than `Core.CodeBlock`. `CodeBlock` implicitly
-converts to `LoopBody`, but there is no conversion in the other direction. A
-`LoopBody` can only be injected into a context where `break` and `continue` can
-appear.
+If a code block literal contains `break` or `continue` outside of a loop, uses
+of those keywords will break out of or continue the innermost enclosing loop
+where the code block is injected.
+
+The standard libary provides a mechanism to specify what happens when these
+control flow keywords are encountered. This can be expressed directly in
+Carbon:
+
+```
+private fn Increment(n: i32*) -> i32 { ++*n; return *n; }
+fn (Core.CodeBlock).OnLoopExit[me: Self](cont: Core.CodeBlock,
+                                         brk: Core.CodeBlock,
+                                         other: Core.CodeBlock) {
+  return {|
+    var state: i32 = 0;
+    while (Increment(&state) == 1) {
+      ${me}
+      ++state;
+    }
+    match (state) {
+      case 1 => { ${brk} }
+      case 2 => { ${cont} }
+      case 3 => { ${other} }
+      default => { Unreachable(); }
+    }
+  |};
+}
+```
+
+... but would generate better code if implemented as built-in functionality.
 
 ### `return`
 
-TODO
+Like `break` and `continue`, `return` is interpreted in the context in which
+the code is injected.
 
 ### `for` desugaring
 
@@ -203,7 +244,7 @@ The interface `Core.For` is provided to customize `for` loops:
 interface For {
   let Element:! Type;
   fn Visit(template range:! Core.Expression(Self),
-           template body:! FnTy(Core.Expression(Element), Core.LoopBody)) -> Core.CodeBlock;
+           template body:! FnTy(Core.Expression(Element), Core.CodeBlock)) -> Core.CodeBlock;
 }
 ```
 
@@ -216,7 +257,7 @@ for (PATTERN in RANGE) { BODY }
 is rewritten as
 
 ```
-fn MakeBody(template value:! Core.Expression(typeof(RANGE).(For.Element))) -> Core.LoopBody {
+fn MakeBody(template value:! Core.Expression(typeof(RANGE).(For.Element))) -> Core.CodeBlock {
   return {|
     let PATTERN = $(value);
     BODY;
@@ -234,7 +275,7 @@ class Vec {
   var arr: Array(i32, 5);
   impl as For where .Element = i32 {
     fn Visit[me: Self](template range:! Core.Expression(Self),
-                       template body:! FnTy(Core.Expression(Element), Core.LoopBody)) -> Core.CodeBlock {
+                       template body:! FnTy(Core.Expression(Element), Core.CodeBlock)) -> Core.CodeBlock {
       return {|
         var index: i32 = 0;
         while (index != 5) {
@@ -258,7 +299,7 @@ fn F(vec: Vec) -> i32 {
 
 ```
 fn F(vec: Vec) -> i32 {
-  fn MakeBody(template value:! Core.Expression(i32)) -> Core.LoopBody {
+  fn MakeBody(template value:! Core.Expression(i32)) -> Core.CodeBlock {
     return {|
       let v: i32 = $(value);
       Print("{0}", v);
@@ -288,6 +329,113 @@ fn F(vec: Vec) -> i32 {
 }
 ```
 
+### `match` desugaring
+
+As described in
+[#2187](https://github.com/carbon-language/carbon-lang/pull/2187), `match` on a
+user-defined type is performed by synthesizing an implementation of a
+user-defined continuation interface. Under this proposal, instead of a
+continuation interface, user-defined types would be supplied a code generation
+interface.
+
+Under #2187, `Optional` might be implemented as:
+
+```
+class Optional(T:! Type) {
+  // Factory functions
+  fn Some(value: T) -> Self;
+  let None:! Self;
+
+  private var has_value: bool;
+  private var value: T;
+
+  external impl as Match {
+    interface Continuation {
+      extends Match.BaseContinuation;
+      fn Some[addr me: Self*](value: T) -> ReturnType;
+      fn None[addr me: Self*]() -> ReturnType;
+    }
+    fn Op[me: Self, C:! Continuation](continuation: C*) -> C.ReturnType {
+      if (me.has_value) {
+        return continuation->Some(me.value);
+      } else {
+        return continuation->None();
+      }
+    }
+  }
+
+  // Operations like destruction, copying, assignment, and comparison are
+  // omitted for brevity.
+}
+```
+
+... and pattern matching an `Optional(T)` would involve multiple function calls
+and inversion of control, with the body of each arm of the `match` emitted in a
+separate function from its lexically enclosing context.
+
+In this proposal, they could instead be implemented as:
+
+```
+class Optional(T:! Type) {
+  // Factory functions
+  fn Some(value: T) -> Self;
+  let None:! Self;
+
+  private var has_value: bool;
+  private var value: T;
+
+  external impl as Match {
+    interface Continuation {
+      fn Some(value: Expression(T)) -> CodeBlock;
+      fn None() -> CodeBlock;
+    }
+    fn Op[C:! Continuation](scrutinee: Expression(Self), continuation: C*) -> CodeBlock {
+      return {|
+        if ($(scrutinee).has_value) {
+          return $(continuation->Some((|$(scrutinee).value|)));
+        } else {
+          return $(continuation->None());
+        }
+      };
+    }
+  }
+
+  // Operations like destruction, copying, assignment, and comparison are
+  // omitted for brevity.
+}
+```
+
+... and pattern matching an `Optional(T)` would generate code within the same
+function that directly decomposes the optional.
+
+### `if constexpr`
+
+This proposal supports functionality equivalent to the C++17 `if constexpr` feature:
+
+```
+template<typename T> void CallFoo() {
+  if constexpr (T::HasMemberFoo) {
+    T::Foo();
+  } else {
+    Foo<T>();
+  }
+}
+```
+
+can be expressed with this proposal as:
+
+```
+fn CallFoo[template T:! Type]() {
+  ${
+    if T.HasMemberFoo then {|
+      T.Foo();
+    |} else {|
+      Foo(T);
+    |}
+  }
+}
+```
+
 ## Rationale
 
 TODO: How does this proposal effectively advance Carbon's goals? Rather than
@@ -309,8 +457,66 @@ For example:
 
 ## Alternatives considered
 
-TODO: What alternative solutions have you considered?
+### Richer types for code fragments
+
+We could extend the types used for code fragments to describe more about what
+the code fragment does. For example, we could give code blocks different types
+depending on whether they use `continue` or `break`. This would make it
+possible to state in the type system whether a code generation mechanism
+intends to support being given a code block that uses these facilities.
+
+However, this would introduce additional complexity into the type system,
+especially if we wanted to track all kinds of information about which code
+blocks are supported and which are not. For example, we'd presumably also need
+to track whether the code block returns and what return types are used, and if
+we add coroutines support, we'd likely also need to track whether the code
+block suspends.
+
+The only use for a code fragment is injection, which is a constant phase
+operation, so we don't get much diagnostic benefit from expressing these kinds
+of constraints in the type system. If it's important for code generation
+facilities to be able to reject code blocks with certain properties, we can
+provide library utilities to query those properties instead of modeling them in
+the type system.
+
+We make an exception for tracking the type of an expression, because this
+permits type-checking of type literals prior to performing any injections.
+
+### Injecting lvalue expressions
+
+We could provide a mechanism for expressing lvalue expression literals and for
+injecting them. Instead, we currently only support capture and injetion of
+rvalues. In cases where an lvalue is desired, an expression of pointer type
+must be used instead.
 
 ## Future work
 
+### Programmatically generating declarations
+
+This proposal does not provide direct support for programmatically generating a
+declaration, such as a class or function, except when such constructs appear
+within a code block. This seems like useful functionality that a future
+proposal should consider.
+
 ### Programmatically generating identifiers
+
+When generating code that becomes part of an interface, it can be useful to be
+able to programmatically generate an identifier from a string and to be able to
+inject that identifier into a context where an identifier is desired.
+
+```
+fn MakeThing(template name:! String) -> Type {
+  class C {
+    // Hypothetical syntax for identifier injection: $#(expr)
+    var $#(name): i32;
+    fn $#("Get" + name.ToUpperCamelCase())[me: Self]() -> i32 {
+      return me.$#(name);
+    }
+  }
+  return C;
+}
+
+alias Counter = MakeThing("count");
+var n: Counter = {.count = 1};
+var m: i32 = n.GetCount();
+```
