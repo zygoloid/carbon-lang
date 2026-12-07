@@ -509,7 +509,7 @@ The `namespace` keyword declares a namespace entity. The namespace is applied to
 other entities by including it as a prefix when declaring a name. For example:
 
 ```carbon
-package Time;
+package Time impl;
 
 namespace Timezones.Internal;
 struct Timezones.Internal.RawData { ... }

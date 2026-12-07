@@ -146,7 +146,9 @@ the lookup will be performed both in the context of the template definition and
 in the context of the template instantiation, as described in
 [templates and generics](#templates-and-generics).
 
-For a simple member access, the word is looked up in the following types:
+For a simple member access, the following
+[type scopes](../name_lookup.md#type-scope) are
+[searched](../name_lookup.md#scope-search) for the word:
 
 -   If the first operand can be evaluated and evaluates to a type, that type.
 -   If the type of the first operand can be evaluated, that type.

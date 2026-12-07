@@ -63,6 +63,9 @@ for (var name: String in names) {
 
 `PrintNames()` prints each `String` in the `names` `List` in iteration order.
 
+Any attempt to use a name introduced in the _var declaration_ within the range
+_expression_ is an error.
+
 ### `break`
 
 The `break` statement immediately ends a `while` or `for` loop. Execution will
