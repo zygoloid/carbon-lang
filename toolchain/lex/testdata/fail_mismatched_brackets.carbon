@@ -130,6 +130,64 @@ fn F() {
 }
 // CHECK:STDOUT:   - { index: 17, kind: "CloseCurlyBrace", line: {{ *}}[[@LINE-1]], column:  1, indent: 1, spelling: "}", opening_token: 16, has_leading_space: true }
 
+// --- fail_base_member_in_paren.carbon
+// CHECK:STDOUT: - filename: fail_base_member_in_paren.carbon
+// CHECK:STDOUT:   tokens:
+
+// `base` after `.` or `->` is a member name, not a declaration introducer, so
+// it doesn't end the parenthesized group.
+
+fn F() {
+// CHECK:STDOUT:   - { index:  1, kind:              "Fn", line: {{ *}}[[@LINE-1]], column:  1, indent: 1, spelling: "fn", has_leading_space: true }
+// CHECK:STDOUT:   - { index:  2, kind:      "Identifier", line: {{ *}}[[@LINE-2]], column:  4, indent: 1, spelling: "F", identifier: 0, has_leading_space: true }
+// CHECK:STDOUT:   - { index:  3, kind:       "OpenParen", line: {{ *}}[[@LINE-3]], column:  5, indent: 1, spelling: "(", closing_token: 4 }
+// CHECK:STDOUT:   - { index:  4, kind:      "CloseParen", line: {{ *}}[[@LINE-4]], column:  6, indent: 1, spelling: ")", opening_token: 3 }
+// CHECK:STDOUT:   - { index:  5, kind:  "OpenCurlyBrace", line: {{ *}}[[@LINE-5]], column:  8, indent: 1, spelling: "{", closing_token: 30, has_leading_space: true }
+  // CHECK:STDERR:        ╭─┤ fail_base_member_in_paren.carbon:[[@LINE+8]]:4
+  // CHECK:STDERR: ->     │   G(x.base; H(y);
+  // CHECK:STDERR:        ·    ┳      ┬
+  // CHECK:STDERR:        ·    ┗━━━━━━━━━┫ error: opening symbol without a corresponding closing symbol
+  // CHECK:STDERR:        ·           │  ┃        [UnmatchedOpening]
+  // CHECK:STDERR:        ·           ╰────┤ possibly missing `)` here [PossiblyMissingBracketHere]
+  // CHECK:STDERR:        ╰────
+  // CHECK:STDERR:
+  G(x.base; H(y);
+  // CHECK:STDOUT:   - { index:  6, kind:      "Identifier", line: {{ *}}[[@LINE-1]], column:  3, indent: 3, spelling: "G", identifier: 1, has_leading_space: true }
+  // CHECK:STDOUT:   - { index:  7, kind:       "OpenParen", line: {{ *}}[[@LINE-2]], column:  4, indent: 3, spelling: "(", closing_token: 11 }
+  // CHECK:STDOUT:   - { index:  8, kind:      "Identifier", line: {{ *}}[[@LINE-3]], column:  5, indent: 3, spelling: "x", identifier: 2 }
+  // CHECK:STDOUT:   - { index:  9, kind:          "Period", line: {{ *}}[[@LINE-4]], column:  6, indent: 3, spelling: "." }
+  // CHECK:STDOUT:   - { index: 10, kind:            "Base", line: {{ *}}[[@LINE-5]], column:  7, indent: 3, spelling: "base" }
+  // CHECK:STDOUT:   - { index: 11, kind:      "CloseParen", line: {{ *}}[[@LINE-6]], column: 11, indent: 3, spelling: ")", opening_token: 7, recovery: true }
+  // CHECK:STDOUT:   - { index: 12, kind:            "Semi", line: {{ *}}[[@LINE-7]], column: 11, indent: 3, spelling: ";" }
+  // CHECK:STDOUT:   - { index: 13, kind:      "Identifier", line: {{ *}}[[@LINE-8]], column: 13, indent: 3, spelling: "H", identifier: 3, has_leading_space: true }
+  // CHECK:STDOUT:   - { index: 14, kind:       "OpenParen", line: {{ *}}[[@LINE-9]], column: 14, indent: 3, spelling: "(", closing_token: 16 }
+  // CHECK:STDOUT:   - { index: 15, kind:      "Identifier", line: {{ *}}[[@LINE-10]], column: 15, indent: 3, spelling: "y", identifier: 4 }
+  // CHECK:STDOUT:   - { index: 16, kind:      "CloseParen", line: {{ *}}[[@LINE-11]], column: 16, indent: 3, spelling: ")", opening_token: 14 }
+  // CHECK:STDOUT:   - { index: 17, kind:            "Semi", line: {{ *}}[[@LINE-12]], column: 17, indent: 3, spelling: ";" }
+  // CHECK:STDERR:        ╭─┤ fail_base_member_in_paren.carbon:[[@LINE+8]]:4
+  // CHECK:STDERR: ->     │   G(p->base; H(y);
+  // CHECK:STDERR:        ·    ┳       ┬
+  // CHECK:STDERR:        ·    ┗━━━━━━━━━━┫ error: opening symbol without a corresponding closing symbol
+  // CHECK:STDERR:        ·            │  ┃        [UnmatchedOpening]
+  // CHECK:STDERR:        ·            ╰────┤ possibly missing `)` here [PossiblyMissingBracketHere]
+  // CHECK:STDERR:        ╰────
+  // CHECK:STDERR:
+  G(p->base; H(y);
+  // CHECK:STDOUT:   - { index: 18, kind:      "Identifier", line: {{ *}}[[@LINE-1]], column:  3, indent: 3, spelling: "G", identifier: 1, has_leading_space: true }
+  // CHECK:STDOUT:   - { index: 19, kind:       "OpenParen", line: {{ *}}[[@LINE-2]], column:  4, indent: 3, spelling: "(", closing_token: 23 }
+  // CHECK:STDOUT:   - { index: 20, kind:      "Identifier", line: {{ *}}[[@LINE-3]], column:  5, indent: 3, spelling: "p", identifier: 5 }
+  // CHECK:STDOUT:   - { index: 21, kind:    "MinusGreater", line: {{ *}}[[@LINE-4]], column:  6, indent: 3, spelling: "->" }
+  // CHECK:STDOUT:   - { index: 22, kind:            "Base", line: {{ *}}[[@LINE-5]], column:  8, indent: 3, spelling: "base" }
+  // CHECK:STDOUT:   - { index: 23, kind:      "CloseParen", line: {{ *}}[[@LINE-6]], column: 12, indent: 3, spelling: ")", opening_token: 19, recovery: true }
+  // CHECK:STDOUT:   - { index: 24, kind:            "Semi", line: {{ *}}[[@LINE-7]], column: 12, indent: 3, spelling: ";" }
+  // CHECK:STDOUT:   - { index: 25, kind:      "Identifier", line: {{ *}}[[@LINE-8]], column: 14, indent: 3, spelling: "H", identifier: 3, has_leading_space: true }
+  // CHECK:STDOUT:   - { index: 26, kind:       "OpenParen", line: {{ *}}[[@LINE-9]], column: 15, indent: 3, spelling: "(", closing_token: 28 }
+  // CHECK:STDOUT:   - { index: 27, kind:      "Identifier", line: {{ *}}[[@LINE-10]], column: 16, indent: 3, spelling: "y", identifier: 4 }
+  // CHECK:STDOUT:   - { index: 28, kind:      "CloseParen", line: {{ *}}[[@LINE-11]], column: 17, indent: 3, spelling: ")", opening_token: 26 }
+  // CHECK:STDOUT:   - { index: 29, kind:            "Semi", line: {{ *}}[[@LINE-12]], column: 18, indent: 3, spelling: ";" }
+}
+// CHECK:STDOUT:   - { index: 30, kind: "CloseCurlyBrace", line: {{ *}}[[@LINE-1]], column:  1, indent: 1, spelling: "}", opening_token: 5, has_leading_space: true }
+
 // --- fail_close_paren_before_brace.carbon
 // CHECK:STDOUT: - filename: fail_close_paren_before_brace.carbon
 // CHECK:STDOUT:   tokens:

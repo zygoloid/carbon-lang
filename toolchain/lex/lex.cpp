@@ -2610,11 +2610,14 @@ static auto CollectMismatchedBracketTokens(const TokenizedBuffer& buffer)
 #define CARBON_DECL_INTRODUCER_TOKEN(kind, name) case TokenKind::kind:
 #include "toolchain/lex/token_kind.def"
         // `base` and `where` are only sometimes declaration introducers.
-        if (kind == TokenKind::Base && !input_tokens.empty() &&
-            input_tokens.back().kind == BracketTokenKind::Period) {
-          // A member name, as in `x.base` or `{.base = ...}`.
-          bracket_kind = BracketTokenKind::Leaf;
-          break;
+        if (kind == TokenKind::Base && it != buffer.tokens().begin()) {
+          auto prev_kind = buffer.GetKind(*std::prev(it));
+          if (prev_kind == TokenKind::Period ||
+              prev_kind == TokenKind::MinusGreater) {
+            // A member name, as in `x.base`, `p->base`, or `{.base = ...}`.
+            bracket_kind = BracketTokenKind::Leaf;
+            break;
+          }
         }
         if (kind == TokenKind::Where && !input_tokens.empty() &&
             !IsDeclStartBracketTokenKind(input_tokens.back().kind)) {
@@ -2622,8 +2625,7 @@ static auto CollectMismatchedBracketTokens(const TokenizedBuffer& buffer)
           bracket_kind = BracketTokenKind::StructuralOp;
           break;
         }
-        bracket_kind = BracketTokenKind::StatementIntroducer;
-        break;
+        [[fallthrough]];
       case TokenKind::Abstract:
       case TokenKind::Case:
       case TokenKind::Continue:
